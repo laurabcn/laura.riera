@@ -1,0 +1,23 @@
+title: laura.riera — Notes
+description: Notes tècniques sobre arquitectura backend, event sourcing i IA aplicada.
+url: https://laurabcn.github.io
+baseurl: /laura.riera
+permalink: /notes/:year-:month-:title/
+markdown: kramdown
+highlighter: rouge
+kramdown:
+  input: GFM
+  syntax_highlighter: rouge
+
+defaults:
+  - scope:
+      path: ""
+      type: posts
+    values:
+      layout: note
+
+# Fitxers que no han d'anar al build
+exclude:
+  - README.md
+  - .idea
+  - "*.docx"
