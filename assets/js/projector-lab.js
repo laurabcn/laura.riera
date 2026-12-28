@@ -60,7 +60,47 @@
     return 'applied';
   }
 
+
+  /* Event store amb versions (concurrència optimista). La versió actual és stream.length. */
+  function appendEvent(stream, evt, expected, check) {
+    var cur = stream.length;
+    if (check && expected !== cur) { return { ok: false, actual: cur }; }
+    var e = { v: cur + 1, type: evt.type, cmd: evt.cmd };
+    stream.push(e);
+    return { ok: true, version: e.v };
+  }
+  /* Gestiona una comanda amb defenses opcionals: opts.check (expected_version) i opts.idem (command_id). */
+  function handleCommand(stream, cmd, opts) {
+    if (opts.idem) {
+      for (var i = 0; i < stream.length; i++) {
+        if (stream[i].cmd === cmd.id) { return { ok: true, version: stream[i].v, already: true }; }
+      }
+    }
+    return appendEvent(stream, { type: cmd.type, cmd: cmd.id }, cmd.expected, opts.check);
+  }
+  /* Projector de comptador sobre events versionats d'un agregat. */
+  var VERSIONED = [
+    { v: 1, amount: 10 }, { v: 2, amount: 20 }, { v: 3, amount: 5 }, { v: 4, amount: 15 }, { v: 5, amount: 50 },
+    { v: 2, amount: 20, dup: true }
+  ];
+  var VERSIONED_TOTAL = 100;
+  function runVersioned(strategy, arrivals) {
+    var total = 0, last = 0, buf = {};
+    arrivals.forEach(function (e) {
+      if (strategy === 'sum') { total += e.amount; }
+      else if (strategy === 'discard') { if (e.v > last) { total += e.amount; last = e.v; } }
+      else {
+        if (e.v <= last) { return; }
+        buf[e.v] = e;
+        while (buf[last + 1]) { total += buf[last + 1].amount; delete buf[last + 1]; last++; }
+      }
+    });
+    var waiting = (strategy === 'strict' && Object.keys(buf).length) ? last + 1 : null;
+    return { total: total, last: last, waiting: waiting };
+  }
+
   var api = {
+    appendEvent: appendEvent, handleCommand: handleCommand, runVersioned: runVersioned, VERSIONED: VERSIONED,
     STRATEGIES: STRATEGIES, project: project, permutations: permutations,
     compareKey: compareKey, compareVersion: compareVersion, applyCounter: applyCounter
   };
@@ -159,6 +199,82 @@
     }
   };
   var L = TEXT[(document.documentElement.lang || 'en').slice(0, 2)] || TEXT.en;
+
+  var TEXT_V = {
+    ca: {
+      evt: { Created: 'Creada', ItemAdded: 'Línia afegida', Paid: 'Pagada', Cancelled: 'Cancel·lada' },
+      appendHint: 'Dos empleats obren la mateixa comanda quan és a la versió 2. A la vol marcar com a pagada; B, cancel·lar-la. Tots dos envien la seva comanda.',
+      chkVersion: 'Comprovar expected_version', streamTitle: 'Stream de la comanda',
+      sendA: '📨 A: paga', sendB: '📨 B: cancel·la', rereadA: '↻ A rellegeix', rereadB: '↻ B rellegeix',
+      sees: function (c, v) { return c + ' veu v' + v; },
+      logOk: function (c, t, v) { return c + ': ' + t + ' → acceptat com a v' + v; },
+      logConflict: function (c, t, e, a) { return c + ': ' + t + ' → ❌ conflicte: esperava v' + e + ', el stream ja és a v' + a; },
+      broken: 'pagada i cancel·lada alhora', consistent: 'estat coherent',
+      retryHint: 'El client envia «Paga» amb expected_version 2. El servidor l\'aplica, però la resposta es perd per la xarxa i el client reintenta la mateixa comanda.',
+      chkIdem: "Guardar el command_id a l'event", send: '📨 Envia «Paga»', retry: '🔁 El client reintenta',
+      lost: 'resposta perduda (timeout)', clientSees: 'El client veu: ',
+      respOk: function (v) { return '✅ acceptat, v' + v; },
+      respAlready: function (v) { return '✅ ja aplicada abans, v' + v; },
+      respConflict: function (e, a) { return "❌ conflicte (esperava v" + e + ", és a v" + a + "): no sap si la seva comanda s'ha aplicat"; },
+      srvApplied: function (v) { return 'servidor: afegit v' + v; }, srvAlready: function (v) { return 'servidor: ja el tenia (v' + v + '), no fa res'; },
+      srvConflict: 'servidor: conflicte de versió, no afegeix res',
+      charged: function (n) { return 'Pagaments cobrats: ' + n; }, once: 'cobrat un sol cop', many: function (n) { return 'cobrat ' + n + ' cops'; },
+      gapHint: "Cinc events d'un mateix agregat, cadascun amb la seva versió, sumen 100 €. Reordena'ls, afegeix un duplicat o fes que se'n perdi un, i mira què fa cada projector.",
+      chkDup: 'Afegeix un duplicat de v2', chkLoss: 'Perd v3 pel camí',
+      strat: { sum: 'Suma-ho tot', discard: 'Descarta si v ≤ última', strict: 'Estricte: v = última + 1' },
+      total: function (t, e) { return 'Total: ' + L.money(t) + ' (esperat ' + L.money(e) + ')'; },
+      waiting: function (n) { return '⏳ falta v' + n + ': ho sap i espera'; }, wrong: 'incorrecte, i ningú no se n\'adona'
+    },
+    es: {
+      evt: { Created: 'Creado', ItemAdded: 'Línea añadida', Paid: 'Pagado', Cancelled: 'Cancelado' },
+      appendHint: 'Dos empleados abren el mismo pedido cuando está en la versión 2. A quiere marcarlo como pagado; B, cancelarlo. Los dos envían su comando.',
+      chkVersion: 'Comprobar expected_version', streamTitle: 'Stream del pedido',
+      sendA: '📨 A: paga', sendB: '📨 B: cancela', rereadA: '↻ A relee', rereadB: '↻ B relee',
+      sees: function (c, v) { return c + ' ve v' + v; },
+      logOk: function (c, t, v) { return c + ': ' + t + ' → aceptado como v' + v; },
+      logConflict: function (c, t, e, a) { return c + ': ' + t + ' → ❌ conflicto: esperaba v' + e + ', el stream ya está en v' + a; },
+      broken: 'pagado y cancelado a la vez', consistent: 'estado coherente',
+      retryHint: 'El cliente envía «Paga» con expected_version 2. El servidor lo aplica, pero la respuesta se pierde por la red y el cliente reintenta el mismo comando.',
+      chkIdem: 'Guardar el command_id en el evento', send: '📨 Envía «Paga»', retry: '🔁 El cliente reintenta',
+      lost: 'respuesta perdida (timeout)', clientSees: 'El cliente ve: ',
+      respOk: function (v) { return '✅ aceptado, v' + v; },
+      respAlready: function (v) { return '✅ ya aplicado antes, v' + v; },
+      respConflict: function (e, a) { return '❌ conflicto (esperaba v' + e + ', está en v' + a + '): no sabe si su comando se ha aplicado'; },
+      srvApplied: function (v) { return 'servidor: añadido v' + v; }, srvAlready: function (v) { return 'servidor: ya lo tenía (v' + v + '), no hace nada'; },
+      srvConflict: 'servidor: conflicto de versión, no añade nada',
+      charged: function (n) { return 'Pagos cobrados: ' + n; }, once: 'cobrado una sola vez', many: function (n) { return 'cobrado ' + n + ' veces'; },
+      gapHint: 'Cinco eventos de un mismo agregado, cada uno con su versión, suman 100 €. Reordénalos, añade un duplicado o haz que se pierda uno, y mira qué hace cada proyector.',
+      chkDup: 'Añade un duplicado de v2', chkLoss: 'Se pierde v3 por el camino',
+      strat: { sum: 'Súmalo todo', discard: 'Descarta si v ≤ última', strict: 'Estricto: v = última + 1' },
+      total: function (t, e) { return 'Total: ' + L.money(t) + ' (esperado ' + L.money(e) + ')'; },
+      waiting: function (n) { return '⏳ falta v' + n + ': lo sabe y espera'; }, wrong: 'incorrecto, y nadie se da cuenta'
+    },
+    en: {
+      evt: { Created: 'Created', ItemAdded: 'Item added', Paid: 'Paid', Cancelled: 'Cancelled' },
+      appendHint: 'Two employees open the same order while it is at version 2. A wants to mark it as paid; B wants to cancel it. Both send their command.',
+      chkVersion: 'Check expected_version', streamTitle: 'Order stream',
+      sendA: '📨 A: pay', sendB: '📨 B: cancel', rereadA: '↻ A rereads', rereadB: '↻ B rereads',
+      sees: function (c, v) { return c + ' sees v' + v; },
+      logOk: function (c, t, v) { return c + ': ' + t + ' → accepted as v' + v; },
+      logConflict: function (c, t, e, a) { return c + ': ' + t + ' → ❌ conflict: expected v' + e + ', the stream is already at v' + a; },
+      broken: 'paid and cancelled at once', consistent: 'consistent state',
+      retryHint: 'The client sends “Pay” with expected_version 2. The server applies it, but the response is lost on the network and the client retries the same command.',
+      chkIdem: 'Store the command_id on the event', send: '📨 Send “Pay”', retry: '🔁 Client retries',
+      lost: 'response lost (timeout)', clientSees: 'The client sees: ',
+      respOk: function (v) { return '✅ accepted, v' + v; },
+      respAlready: function (v) { return '✅ already applied earlier, v' + v; },
+      respConflict: function (e, a) { return '❌ conflict (expected v' + e + ', it is at v' + a + '): it cannot tell whether its command was applied'; },
+      srvApplied: function (v) { return 'server: appended v' + v; }, srvAlready: function (v) { return 'server: already had it (v' + v + '), does nothing'; },
+      srvConflict: 'server: version conflict, appends nothing',
+      charged: function (n) { return 'Payments charged: ' + n; }, once: 'charged exactly once', many: function (n) { return 'charged ' + n + ' times'; },
+      gapHint: 'Five events of the same aggregate, each with its version, add up to €100. Reorder them, add a duplicate or make one get lost, and see what each projector does.',
+      chkDup: 'Add a duplicate of v2', chkLoss: 'Lose v3 on the way',
+      strat: { sum: 'Add everything', discard: 'Drop if v ≤ last', strict: 'Strict: v = last + 1' },
+      total: function (t, e) { return 'Total: ' + L.money(t) + ' (expected ' + L.money(e) + ')'; },
+      waiting: function (n) { return '⏳ v' + n + ' is missing: it knows and waits'; }, wrong: 'wrong, and nobody notices'
+    }
+  };
+  var V = TEXT_V[(document.documentElement.lang || 'en').slice(0, 2)] || TEXT_V.en;
 
   /* ================= UI ================= */
 
@@ -424,7 +540,151 @@
     build();
   }
 
-  var LABS = { reorder: labReorder, dedupe: labDedupe, tuple: labTuple };
+
+  /* ---------- Lab 4: append (concurrència optimista) ---------- */
+  function baseStream() { return [{ v: 1, type: 'Created' }, { v: 2, type: 'ItemAdded' }]; }
+  function streamView(stream) {
+    return h('div', { class: 'lab-stream' }, stream.map(function (e) {
+      return h('span', { class: 'lab-chip' }, 'v' + e.v + ' ' + V.evt[e.type]);
+    }));
+  }
+
+  function labAppend(box) {
+    var stream, seen, check = false, log;
+    var info = h('div', { class: 'lab-results' });
+    var logEl = h('ul', { class: 'lab-log' });
+    var chk = h('input', { type: 'checkbox', id: 'chk-' + Math.random().toString(36).slice(2) });
+    var CMD = { A: 'Paid', B: 'Cancelled' };
+
+    function reset() { stream = baseStream(); seen = { A: 2, B: 2 }; log = []; render(); }
+    function send(c) {
+      var stale = seen[c] !== stream.length;
+      var r = appendEvent(stream, { type: CMD[c] }, seen[c], check);
+      if (r.ok && stale) { stream[stream.length - 1].stale = true; }
+      log.unshift(r.ok ? V.logOk(c, V.evt[CMD[c]], r.version) : V.logConflict(c, V.evt[CMD[c]], seen[c], r.actual));
+      render();
+    }
+    function reread(c) { seen[c] = stream.length; render(); }
+    function render() {
+      var bad = stream.some(function (e) { return e.stale; });
+      clear(info);
+      info.appendChild(h('div', { class: 'lab-card wide' }, [
+        h('h4', {}, V.streamTitle), streamView(stream),
+        h('p', { class: 'lab-state' }, [V.sees('A', seen.A) + ' · ' + V.sees('B', seen.B)]),
+        badge(!bad, bad ? V.broken : V.consistent)
+      ]));
+      clear(logEl);
+      log.slice(0, 6).forEach(function (l) { logEl.appendChild(h('li', {}, l)); });
+    }
+    chk.addEventListener('change', function () { check = chk.checked; });
+    box.appendChild(h('p', { class: 'lab-hint' }, V.appendHint));
+    box.appendChild(h('label', { class: 'lab-check', for: chk.id }, [chk, ' ', h('code', {}, V.chkVersion)]));
+    box.appendChild(h('div', { class: 'lab-actions' }, [
+      btn(V.sendA, function () { send('A'); }, 'primary'), btn(V.sendB, function () { send('B'); }, 'primary'),
+      btn(V.rereadA, function () { reread('A'); }), btn(V.rereadB, function () { reread('B'); }), btn(L.reset, reset)
+    ]));
+    box.appendChild(info);
+    box.appendChild(logEl);
+    reset();
+  }
+
+  /* ---------- Lab 5: retry (comandes idempotents) ---------- */
+  function labRetry(box) {
+    var stream, opts = { check: false, idem: false }, view, log;
+    var info = h('div', { class: 'lab-results' });
+    var logEl = h('ul', { class: 'lab-log' });
+    var id = Math.random().toString(36).slice(2);
+    var cmd = { id: 'c91', type: 'Paid', expected: 2 };
+
+    function reset() { stream = baseStream(); view = '—'; log = []; render(); }
+    function run(lost) {
+      var r = handleCommand(stream, cmd, opts);
+      log.unshift(r.ok ? (r.already ? V.srvAlready(r.version) : V.srvApplied(r.version)) : V.srvConflict);
+      view = lost ? V.lost : (r.ok ? (r.already ? V.respAlready(r.version) : V.respOk(r.version)) : V.respConflict(cmd.expected, r.actual));
+      render();
+    }
+    function render() {
+      var n = stream.filter(function (e) { return e.type === 'Paid'; }).length;
+      clear(info);
+      info.appendChild(h('div', { class: 'lab-card wide' }, [
+        h('h4', {}, V.streamTitle), streamView(stream),
+        h('p', { class: 'lab-state' }, [V.clientSees, h('strong', {}, view)]),
+        h('p', { class: 'lab-state' }, V.charged(n)),
+        badge(n <= 1, n <= 1 ? V.once : V.many(n))
+      ]));
+      clear(logEl);
+      log.slice(0, 6).forEach(function (l) { logEl.appendChild(h('li', {}, l)); });
+    }
+    function check(key, label) {
+      var c = h('input', { type: 'checkbox', id: key + id });
+      c.addEventListener('change', function () { opts[key] = c.checked; });
+      return h('label', { class: 'lab-check', for: key + id }, [c, ' ', h('code', {}, label)]);
+    }
+    box.appendChild(h('p', { class: 'lab-hint' }, V.retryHint));
+    box.appendChild(h('div', { class: 'lab-checks' }, [check('check', V.chkVersion), check('idem', V.chkIdem)]));
+    box.appendChild(h('div', { class: 'lab-actions' }, [
+      btn(V.send, function () { run(true); }, 'primary'), btn(V.retry, function () { run(false); }), btn(L.reset, reset)
+    ]));
+    box.appendChild(info);
+    box.appendChild(logEl);
+    reset();
+  }
+
+  /* ---------- Lab 6: gap (projector amb versions) ---------- */
+  function labGap(box) {
+    var order = [0, 1, 2, 3, 4, 5], dup = false, loss = false;
+    var list = h('ol', { class: 'lab-events' });
+    var results = h('div', { class: 'lab-results' });
+    var keys = ['sum', 'discard', 'strict'];
+    var cd = h('input', { type: 'checkbox' }), cl = h('input', { type: 'checkbox' });
+
+    function visible() {
+      return order.filter(function (i) { return !(loss && VERSIONED[i].v === 3) && (dup || i !== 5); });
+    }
+    function move(pos, d) {
+      var vis = visible(), j = pos + d;
+      if (j < 0 || j >= vis.length) { return; }
+      var a = order.indexOf(vis[pos]), b = order.indexOf(vis[j]), t = order[a]; order[a] = order[b]; order[b] = t;
+      render();
+    }
+    function render() {
+      var vis = visible();
+      clear(list);
+      vis.forEach(function (idx, pos) {
+        var e = VERSIONED[idx];
+        list.appendChild(h('li', { class: 'lab-ev' }, [
+          h('span', { class: 'lab-pos' }, pos + 1),
+          h('span', { class: 'lab-ev-main' }, [h('strong', {}, 'v' + e.v + (e.dup ? ' (dup)' : '')), h('code', {}, '+' + L.money(e.amount))]),
+          btn('▲', function () { move(pos, -1); }, 'sm'), btn('▼', function () { move(pos, 1); }, 'sm')
+        ]));
+      });
+      var arrivals = vis.map(function (i) { return VERSIONED[i]; });
+      clear(results);
+      keys.forEach(function (k) {
+        var r = runVersioned(k, arrivals), good = r.total === VERSIONED_TOTAL;
+        results.appendChild(h('div', { class: 'lab-card' }, [
+          h('h4', {}, V.strat[k]),
+          h('p', { class: 'lab-state' }, V.total(r.total, VERSIONED_TOTAL)),
+          r.waiting ? h('span', { class: 'lab-badge wait' }, V.waiting(r.waiting)) : badge(good, good ? L.correct : V.wrong)
+        ]));
+      });
+    }
+    cd.addEventListener('change', function () { dup = cd.checked; render(); });
+    cl.addEventListener('change', function () { loss = cl.checked; render(); });
+    box.appendChild(h('p', { class: 'lab-hint' }, V.gapHint));
+    box.appendChild(list);
+    box.appendChild(h('div', { class: 'lab-checks' }, [
+      h('label', { class: 'lab-check' }, [cd, ' ' + V.chkDup]), h('label', { class: 'lab-check' }, [cl, ' ' + V.chkLoss])
+    ]));
+    box.appendChild(h('div', { class: 'lab-actions' }, [
+      btn(L.shuffle, function () { order = shuffle(order); render(); }),
+      btn(L.original, function () { order = [0, 1, 2, 3, 4, 5]; render(); })
+    ]));
+    box.appendChild(results);
+    render();
+  }
+
+  var LABS = { reorder: labReorder, dedupe: labDedupe, tuple: labTuple, append: labAppend, retry: labRetry, gap: labGap };
   function mount() {
     [].forEach.call(document.querySelectorAll('[data-lab]'), function (box) {
       var fn = LABS[box.getAttribute('data-lab')];
