@@ -43,7 +43,7 @@
 
 /* ---------- Laboratoris interactius ---------- */
 .lab{background:var(--bg-raised); border:1px solid var(--line); border-radius:12px; padding:20px; margin:1.6em 0;}
-.lab::before{content:"🧪 laboratori"; display:block; font-family:var(--mono); font-size:11.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--accent); margin-bottom:10px;}
+.lab::before{content:"🧪 " attr(data-title); display:block; font-family:var(--mono); font-size:11.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--accent); margin-bottom:10px;}
 .lab-hint{color:var(--text-dim); font-size:14.5px; margin-bottom:12px;}
 .lab-events{list-style:none; display:flex; flex-direction:column; gap:8px; margin-bottom:12px;}
 .lab-ev{display:flex; align-items:center; gap:10px; background:var(--bg-card); border:1px solid var(--line); border-radius:8px; padding:8px 10px;}
@@ -87,3 +87,17 @@
 .note-series small{display:block; color:var(--text-faint); font-size:11px; margin-bottom:2px;}
 .note-series .next{margin-left:auto; text-align:right;}
 .series-tag{font-family:var(--mono); font-size:12px; color:var(--accent);}
+
+/* ---------- Targetes pas a pas ---------- */
+.stepper .step{background:var(--bg-card); border:1px solid var(--line); border-radius:14px; padding:24px; margin-top:20px;}
+.stepper .step > h2{margin-top:0; padding-top:0; border-top:0;}
+.stepper .lab{background:var(--bg-raised);}
+.stepper.js .step{display:none;}
+.stepper.js .step.is-active{display:block;}
+.step-dots{display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;}
+.step-dot{font-family:var(--mono); font-size:12px; color:var(--text-dim); background:transparent; border:1px solid var(--line); border-radius:999px; padding:6px 14px; cursor:pointer;}
+.step-dot.done{color:var(--ok); border-color:var(--ok-dim);}
+.step-dot.active{color:var(--accent); border-color:var(--accent); background:rgba(88,166,255,.1);}
+.step-dot:focus-visible{outline:2px solid var(--accent); outline-offset:2px;}
+.step-nav{display:flex; justify-content:space-between; gap:12px; margin-top:20px;}
+.step-nav .lab-btn:disabled{opacity:.35; cursor:default;}

@@ -1,6 +1,7 @@
 ---
-layout: note
+date: 2026-12-23 00:00:00 +0100
 title: "Projectors idempotents: què fer amb dos events a la mateixa data"
+ref: projectors-ref
 tags: [event-sourcing, sql, postgresql]
 ---
 
@@ -145,7 +146,7 @@ Un reintent no retorna cap fila a `new_event`, de manera que no suma res (compro
 
 ## Conclusió
 
-Aplica-ho quan la projecció és un estat actual i cada event el porta sencer: la guarda de tuples més la transacció única et dona idempotència i determinisme per poc. Fes servir la versió de l'agregat com a clau d'ordre sempre que la tinguis, i deixa la tupla amb `event_id` per quan no hi ha cap altra opció. Si la projecció és un acumulat, deixa la guarda d'ordre i fes servir `processed_events` com a única defensa.
+Aplica-ho quan la projecció és un estat actual i cada event el porta sencer: la guarda de tuples més la transacció única et dona idempotència i determinisme per poc. Fes servir la versió de l'agregat com a clau d'ordre sempre que la tinguis, i deixa la tupla amb `event_id` per quan no hi ha cap altra opció. Si la projecció és un acumulat de deltes que commuten, la guarda d'ordre no serveix i `processed_events` és la teva única defensa.
 
 ## Referències
 

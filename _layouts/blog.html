@@ -1,0 +1,19 @@
+---
+layout: default
+---
+{%- assign t = site.data.i18n[page.lang] -%}
+<header class="note-head">
+  <h1>{{ t.blog }}</h1>
+  <p class="note-meta">{{ t.blog_desc }}</p>
+</header>
+<ul class="note-list">
+  {% assign posts = site.posts | where: "lang", page.lang %}
+  {% for post in posts %}
+  <li>
+    <time datetime="{{ post.date | date_to_xmlschema }}">{{ post.date | date: "%d/%m/%Y" }}</time>
+    <a href="{{ post.url | relative_url }}">{{ post.title }}</a>
+    {% if post.series_title %}<span class="series-tag">{{ post.series_title }}</span>{% endif %}
+    {% if post.tags.size > 0 %}<span class="note-tags">{% for tag in post.tags %}<span>{{ tag }}</span>{% endfor %}</span>{% endif %}
+  </li>
+  {% endfor %}
+</ul>

@@ -1,0 +1,21 @@
+{%- assign lang = page.lang -%}
+{%- assign t = site.data.i18n[lang] -%}
+<nav aria-label="Main navigation">
+  <div class="wrap">
+    <a class="nav-logo" href="{{ '/' | append: lang | append: '/blog/' | relative_url }}">laura<span>.</span>riera <span class="nav-sub">/ blog</span></a>
+    <div class="nav-links"><a href="{{ '/' | append: lang | append: '/blog/' | relative_url }}">{{ t.blog }}</a><a href="{{ '/' | append: lang | append: '.html' | relative_url }}">{{ t.cv }}</a></div>
+    <div class="nav-right">
+      <div class="lang-switch">
+        {%- for l in site.data.i18n -%}
+          {%- assign code = l[0] -%}
+          {%- assign target = '/' | append: code | append: '/blog/' -%}
+          {%- if page.ref -%}
+            {%- assign tr = site.posts | where: "ref", page.ref | where: "lang", code | first -%}
+            {%- if tr -%}{%- assign target = tr.url -%}{%- endif -%}
+          {%- endif -%}
+          <a href="{{ target | relative_url }}" hreflang="{{ code }}"{% if code == lang %} class="active" aria-current="page"{% endif %}>{{ code | upcase }}</a>
+        {%- endfor -%}
+      </div>
+    </div>
+  </div>
+</nav>

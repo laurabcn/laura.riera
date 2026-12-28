@@ -1,0 +1,24 @@
+{% assign t = site.data.i18n[page.lang] %}<!DOCTYPE html>
+<html lang="{{ page.lang }}">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{ page.title }} — laura.riera</title>
+<meta name="description" content="{% if page.layout == 'post' %}{{ page.excerpt | strip_html | strip_newlines | truncate: 160 }}{% else %}{{ t.blog_desc }}{% endif %}">
+<link rel="canonical" href="{{ page.url | absolute_url }}">
+{% include hreflang.html %}
+<link rel="icon" href="{{ '/favicon.svg' | relative_url }}" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ '/style.css' | relative_url }}">
+<link rel="stylesheet" href="{{ '/assets/css/blog.css' | relative_url }}">
+</head>
+<body>
+{% include blog-nav.html %}
+<main class="wrap note">
+{{ content }}
+</main>
+{% for src in page.scripts %}<script src="{{ src | relative_url }}" defer></script>
+{% endfor %}</body>
+</html>

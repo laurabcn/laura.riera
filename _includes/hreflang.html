@@ -1,0 +1,8 @@
+{%- if page.layout == 'post' and page.ref -%}
+{%- assign alts = site.posts | where: "ref", page.ref -%}
+{%- for a in alts %}<link rel="alternate" hreflang="{{ a.lang }}" href="{{ a.url | absolute_url }}">
+{% endfor -%}
+{%- elsif page.layout == 'blog' -%}
+{%- for l in site.data.i18n %}<link rel="alternate" hreflang="{{ l[0] }}" href="{{ '/' | append: l[0] | append: '/blog/' | absolute_url }}">
+{% endfor -%}
+{%- endif -%}

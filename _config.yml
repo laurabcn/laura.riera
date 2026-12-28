@@ -1,8 +1,8 @@
-title: laura.riera — Notes
+title: laura.riera — Blog
 description: Notes tècniques sobre arquitectura backend, event sourcing i IA aplicada.
 url: https://laurabcn.github.io
 baseurl: /laura.riera
-permalink: /notes/:year-:month-:title/
+permalink: /blog/:year-:month-:title/
 markdown: kramdown
 highlighter: rouge
 kramdown:
@@ -10,13 +10,13 @@ kramdown:
   syntax_highlighter: rouge
 
 defaults:
-  - scope:
-      path: ""
-      type: posts
-    values:
-      layout: note
+  - scope: { path: "_posts/ca", type: posts }
+    values: { layout: post, lang: ca, permalink: /ca/blog/:year-:month-:title/ }
+  - scope: { path: "_posts/es", type: posts }
+    values: { layout: post, lang: es, permalink: /es/blog/:year-:month-:title/ }
+  - scope: { path: "_posts/en", type: posts }
+    values: { layout: post, lang: en, permalink: /en/blog/:year-:month-:title/ }
 
-# Fitxers que no han d'anar al build
 exclude:
   - README.md
   - .idea

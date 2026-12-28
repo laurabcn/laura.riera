@@ -1,6 +1,6 @@
 ---
-layout: note
 title: "{{TITLE}}"
+ref: {{REF}}
 tags: [{{TAGS}}]
 ---
 

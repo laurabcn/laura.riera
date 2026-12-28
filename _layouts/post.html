@@ -1,0 +1,32 @@
+---
+layout: default
+---
+{%- assign t = site.data.i18n[page.lang] -%}
+<article>
+  <header class="note-head">
+    {% if page.series_title %}<p class="series-tag">{{ page.series_title }}</p>{% endif %}
+    <p class="note-meta">
+      <time datetime="{{ page.date | date_to_xmlschema }}">{{ page.date | date: "%d/%m/%Y" }}</time>
+      · {{ content | number_of_words | divided_by: 200 | plus: 1 }} {{ t.min_read }}
+    </p>
+    <h1>{{ page.title }}</h1>
+    {% if page.tags.size > 0 %}
+    <p class="note-tags">{% for tag in page.tags %}<span>{{ tag }}</span>{% endfor %}</p>
+    {% endif %}
+  </header>
+  <div class="note-body">
+    {{ content }}
+  </div>
+  {% if page.series %}
+  {% assign serie = site.posts | where: "series", page.series | where: "lang", page.lang | sort: "date" %}
+  {% for p in serie %}{% if p.url == page.url %}{% assign idx = forloop.index0 %}{% endif %}{% endfor %}
+  {% assign next_i = idx | plus: 1 %}
+  <nav class="note-series" aria-label="Series">
+    {% if idx > 0 %}{% assign prev_i = idx | minus: 1 %}{% assign prev = serie[prev_i] %}
+    <a href="{{ prev.url | relative_url }}"><small>{{ t.prev }}</small>{{ prev.title }}</a>{% endif %}
+    {% if serie[next_i] %}{% assign nxt = serie[next_i] %}
+    <a class="next" href="{{ nxt.url | relative_url }}"><small>{{ t.next }}</small>{{ nxt.title }}</a>{% endif %}
+  </nav>
+  {% endif %}
+</article>
+<p class="note-back"><a href="{{ '/' | append: page.lang | append: '/blog/' | relative_url }}">{{ t.back }}</a></p>

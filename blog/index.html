@@ -1,0 +1,21 @@
+---
+layout: null
+permalink: /blog/
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Blog — laura.riera</title>
+<link rel="icon" href="{{ '/favicon.svg' | relative_url }}" type="image/svg+xml">
+<script>
+  (function(){
+    var l = (navigator.language || "en").toLowerCase();
+    var c = l.indexOf("ca") === 0 ? "ca" : l.indexOf("es") === 0 ? "es" : "en";
+    window.location.replace("{{ '/' | relative_url }}" + c + "/blog/");
+  })();
+</script>
+<noscript><meta http-equiv="refresh" content="0; url={{ '/en/blog/' | relative_url }}"></noscript>
+</head>
+<body><a href="{{ '/en/blog/' | relative_url }}">Blog</a></body>
+</html>

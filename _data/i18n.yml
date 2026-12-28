@@ -1,0 +1,37 @@
+# Textos de la interfície del blog i de la secció del CV, per idioma.
+ca:
+  blog: Blog
+  cv: CV
+  blog_desc: Apunts d'arquitectura backend, event sourcing i IA aplicada.
+  all_posts: Veure tots els posts →
+  min_read: min de lectura
+  prev: "← anterior"
+  next: "següent →"
+  back: "← Tot el blog"
+  lab: laboratori
+  cv_title: "Apunts d'arquitectura, amb exemples que pots tocar"
+  cv_intro: "Event sourcing, projectors i IA aplicada, explicat amb laboratoris interactius."
+es:
+  blog: Blog
+  cv: CV
+  blog_desc: Apuntes de arquitectura backend, event sourcing e IA aplicada.
+  all_posts: Ver todos los posts →
+  min_read: min de lectura
+  prev: "← anterior"
+  next: "siguiente →"
+  back: "← Todo el blog"
+  lab: laboratorio
+  cv_title: "Apuntes de arquitectura, con ejemplos que puedes tocar"
+  cv_intro: "Event sourcing, proyectores e IA aplicada, explicado con laboratorios interactivos."
+en:
+  blog: Blog
+  cv: CV
+  blog_desc: Notes on backend architecture, event sourcing and applied AI.
+  all_posts: See all posts →
+  min_read: min read
+  prev: "← previous"
+  next: "next →"
+  back: "← All posts"
+  lab: lab
+  cv_title: "Architecture notes, with examples you can play with"
+  cv_intro: "Event sourcing, projectors and applied AI, explained through interactive labs."
