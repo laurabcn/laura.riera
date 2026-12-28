@@ -18,6 +18,7 @@
 <main class="wrap note">
   <article>
     <header class="note-head">
+      {% if page.series_title %}<p class="series-tag">{{ page.series_title }}</p>{% endif %}
       <p class="note-meta">
         <time datetime="{{ page.date | date_to_xmlschema }}">{{ page.date | date: "%d/%m/%Y" }}</time>
         · {{ content | number_of_words | divided_by: 200 | plus: 1 }} min de lectura
@@ -30,8 +31,20 @@
     <div class="note-body">
       {{ content }}
     </div>
+    {% if page.series %}
+    {% assign serie = site.posts | where: "series", page.series | sort: "date" %}
+    {% for p in serie %}{% if p.url == page.url %}{% assign idx = forloop.index0 %}{% endif %}{% endfor %}
+    {% assign next_i = idx | plus: 1 %}
+    <nav class="note-series" aria-label="Sèrie">
+      {% if idx > 0 %}{% assign prev_i = idx | minus: 1 %}{% assign prev = serie[prev_i] %}
+      <a href="{{ prev.url | relative_url }}"><small>← anterior</small>{{ prev.title }}</a>{% endif %}
+      {% if serie[next_i] %}{% assign nxt = serie[next_i] %}
+      <a class="next" href="{{ nxt.url | relative_url }}"><small>següent →</small>{{ nxt.title }}</a>{% endif %}
+    </nav>
+    {% endif %}
   </article>
   <p class="note-back"><a href="{{ '/notes/' | relative_url }}">← Totes les notes</a></p>
 </main>
-</body>
+{% for src in page.scripts %}<script src="{{ src | relative_url }}" defer></script>
+{% endfor %}</body>
 </html>
