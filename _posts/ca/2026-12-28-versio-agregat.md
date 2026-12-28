@@ -32,7 +32,9 @@ Coses a provar:
 2. Prem **↺ Reinicia**, activa `expected_version` i repeteix-ho. El segon rep un **conflicte**: esperava v2, però el stream ja és a v3.
 3. Prem «↻ B rellegeix» i torna a enviar B. Ara veu que la comanda ja és pagada i pot decidir amb coneixement de causa.
 
-Això és la **concurrència optimista**: no bloqueges res, i el que escriu després ho detecta. A PostgreSQL ho fa gratis una clau primària:
+Això és la **concurrència optimista**: no bloqueges res, i el que escriu després ho detecta. El que perd **no s'escriu mai** a l'stream: la base de dades el rebutja. El client rep el conflicte, rellegeix l'estat i decideix de nou, així que no es perd ni es duplica res.
+
+A PostgreSQL ho fa gratis una clau primària:
 
 ```sql
 CREATE TABLE events (
@@ -68,6 +70,8 @@ Prova les quatre combinacions de defenses (recorda reiniciar entre cadascuna): e
 - **Només `expected_version`:** el reintent s'estavella contra la v3. No es cobra dues vegades, però el client rep un conflicte i **no pot saber** si aquest conflicte és el seu propi èxit o l'obra d'algú altre.
 - **Amb el `command_id` a l'event:** el servidor reconeix la comanda i respon «ja aplicada, v3». El client ja sap que va bé.
 
+En els casos que funcionen bé **no s'afegeix mai un segon event**. Amb `command_id`, el reintent no escriu res: el servidor només retorna la versió de l'event que ja existia.
+
 La versió sola no fa idempotents les comandes: detecta conflictes, però no distingeix un reintent d'un competidor. Per això cal un identificador de comanda, desat **dins l'event** i amb una restricció d'unicitat:
 
 ```sql
@@ -102,6 +106,20 @@ Coses a provar, una per una:
 1. **Barreja** l'arribada. «Descarta si v ≤ última» perd imports: un event antic arriba tard i es llença. «Suma-ho tot» i l'**estricte** acerten.
 2. Activa el **duplicat de v2**. «Suma-ho tot» s'infla fins a 120 €.
 3. Activa **«Perd v3 pel camí»**. Els dos primers projectors donen un total equivocat i **ningú no s'adona**. L'estricte mostra «⏳ falta v3: ho sap i espera».
+
+### Llegeix el rastre
+
+Sota cada projector hi ha el **rastre**: què ha fet amb cada event que li ha arribat. Això és el que significa cada línia:
+
+- ✅ **aplicat**: l'event s'ha sumat.
+- ✅ **duplicat ignorat**: aquesta versió ja s'havia aplicat (o ja era aparcada). No fa res, i és correcte.
+- ⏳ **aparcat, espera vN**: ha arribat massa d'hora, perquè la seva versió és més gran que l'última + 1. Es guarda fins que arribi el que falta.
+- ✅ **aplicat des de l'aparcament**: l'event aparcat ja ha pogut entrar, perquè ha arribat l'event que li faltava.
+- ❌ **descartat: arriba tard, import perdut**: un event antic que arriba després d'un de més nou. «Descarta si v ≤ última» el llença, i amb ell els seus imports.
+- **descartat: era un duplicat (inofensiu)**: aquest mateix projector llença també els duplicats. El problema és que **no els sap distingir** d'un event antic: tots dos tenen una versió ≤ l'última.
+- ❌ **sumat dues vegades**: «Suma-ho tot» no mira versions, i el duplicat infla el total.
+
+Un exemple: arriben v1, v2, v4, v3 i v5. «Descarta» aplica v1, v2 i v4, i quan arriba v3 (que és ≤ 4) el llença: **perd 5 €**. L'estricte aplica v1 i v2, **aparca v4** perquè falta v3, aplica v3 quan arriba i **llavors** treu v4 de l'aparcament. El resultat final és el mateix que si haguessin arribat en ordre.
 
 La regla estricta és molt simple: només aplico l'event si la seva versió és **l'última + 1**. Si és menor o igual, és un duplicat; si és major, hi ha un forat i l'aparco.
 

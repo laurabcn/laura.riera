@@ -32,7 +32,9 @@ Cosas que probar:
 2. Pulsa **↺ Reinicia**, activa `expected_version` y repítelo. El segundo recibe un **conflicto**: esperaba v2, pero el stream ya está en v3.
 3. Pulsa «↻ B relee» y vuelve a enviar B. Ahora ve que el pedido ya está pagado y puede decidir con conocimiento de causa.
 
-Esto es la **concurrencia optimista**: no bloqueas nada, y quien escribe después lo detecta. En PostgreSQL lo hace gratis una clave primaria:
+Esto es la **concurrencia optimista**: no bloqueas nada, y quien escribe después lo detecta. El que pierde **no se escribe nunca** en el stream: la base de datos lo rechaza. El cliente recibe el conflicto, relee el estado y decide de nuevo, así que no se pierde ni se duplica nada.
+
+En PostgreSQL lo hace gratis una clave primaria:
 
 ```sql
 CREATE TABLE events (
@@ -68,6 +70,8 @@ Prueba las combinaciones de defensas (recuerda reiniciar entre cada una): envía
 - **Solo `expected_version`:** el reintento se estrella contra la v3. No se cobra dos veces, pero el cliente recibe un conflicto y **no puede saber** si ese conflicto es su propio éxito o la obra de otro.
 - **Con el `command_id` en el evento:** el servidor reconoce el comando y responde «ya aplicado, v3». El cliente ya sabe que fue bien.
 
+En los casos que funcionan bien **nunca se añade un segundo evento**. Con `command_id`, el reintento no escribe nada: el servidor solo devuelve la versión del evento que ya existía.
+
 La versión sola no hace idempotentes los comandos: detecta conflictos, pero no distingue un reintento de un competidor. Por eso hace falta un identificador de comando, guardado **dentro del evento** y con una restricción de unicidad:
 
 ```sql
@@ -102,6 +106,20 @@ Cosas que probar, una por una:
 1. **Mezcla** la llegada. «Descarta si v ≤ última» pierde importes: un evento antiguo llega tarde y se tira. «Súmalo todo» y el **estricto** aciertan.
 2. Activa el **duplicado de v2**. «Súmalo todo» se infla hasta 120 €.
 3. Activa **«Se pierde v3 por el camino»**. Los dos primeros proyectores dan un total equivocado y **nadie se da cuenta**. El estricto muestra «⏳ falta v3: lo sabe y espera».
+
+### Lee el rastro
+
+Bajo cada proyector está el **rastro**: qué ha hecho con cada evento que le ha llegado. Esto es lo que significa cada línea:
+
+- ✅ **aplicado**: el evento se ha sumado.
+- ✅ **duplicado ignorado**: esa versión ya se había aplicado (o ya estaba aparcada). No hace nada, y es correcto.
+- ⏳ **aparcado, espera vN**: ha llegado demasiado pronto, porque su versión es mayor que la última + 1. Se guarda hasta que llegue el que falta.
+- ✅ **aplicado desde el aparcamiento**: el evento aparcado ya ha podido entrar, porque ha llegado el evento que le faltaba.
+- ❌ **descartado: llega tarde, importe perdido**: un evento antiguo que llega después de uno más nuevo. «Descarta si v ≤ última» lo tira, y con él sus importes.
+- **descartado: era un duplicado (inofensivo)**: ese mismo proyector tira también los duplicados. El problema es que **no sabe distinguirlos** de un evento antiguo: los dos tienen una versión ≤ la última.
+- ❌ **sumado dos veces**: «Súmalo todo» no mira versiones, y el duplicado infla el total.
+
+Un ejemplo: llegan v1, v2, v4, v3 y v5. «Descarta» aplica v1, v2 y v4, y cuando llega v3 (que es ≤ 4) lo tira: **pierde 5 €**. El estricto aplica v1 y v2, **aparca v4** porque falta v3, aplica v3 cuando llega y **entonces** saca v4 del aparcamiento. El resultado final es el mismo que si hubieran llegado en orden.
 
 La regla estricta es muy simple: solo aplico el evento si su versión es **la última + 1**. Si es menor o igual, es un duplicado; si es mayor, hay un hueco y lo aparco.
 

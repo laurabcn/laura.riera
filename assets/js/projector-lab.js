@@ -85,21 +85,85 @@
   ];
   var VERSIONED_TOTAL = 100;
   function runVersioned(strategy, arrivals) {
-    var total = 0, last = 0, buf = {};
+    var total = 0, last = 0, buf = {}, seen = {}, trace = [];
     arrivals.forEach(function (e) {
-      if (strategy === 'sum') { total += e.amount; }
-      else if (strategy === 'discard') { if (e.v > last) { total += e.amount; last = e.v; } }
-      else {
-        if (e.v <= last) { return; }
-        buf[e.v] = e;
-        while (buf[last + 1]) { total += buf[last + 1].amount; delete buf[last + 1]; last++; }
+      var t = { v: e.v, fate: '' }, before = !!seen[e.v];
+      seen[e.v] = true; trace.push(t);
+      if (strategy === 'sum') { total += e.amount; t.fate = before ? 'double' : 'applied'; }
+      else if (strategy === 'discard') {
+        if (e.v > last) { total += e.amount; last = e.v; t.fate = 'applied'; }
+        else { t.fate = before ? 'discardedDup' : 'discardedLate'; }
+      } else {
+        if (e.v <= last || buf[e.v]) { t.fate = 'duplicate'; return; }
+        buf[e.v] = { e: e, t: t }; t.fate = 'parked'; t.waitFor = last + 1;
+        while (buf[last + 1]) {
+          var x = buf[last + 1];
+          total += x.e.amount; x.t.fate = x.t === t ? 'applied' : 'appliedBuffer';
+          delete buf[last + 1]; last++;
+        }
       }
     });
     var waiting = (strategy === 'strict' && Object.keys(buf).length) ? last + 1 : null;
-    return { total: total, last: last, waiting: waiting };
+    return { total: total, last: last, waiting: waiting, trace: trace };
   }
 
+  /* Esquema d'events: OrderPlaced v1 → v2 → v3. */
+  var SCHEMA_EVENTS = [
+    { v: 1, sv: 1, data: { customer: 'Anna Puig', total: 12.5 } },
+    { v: 2, sv: 1, data: { customer: 'Pau Roca', total: 8 } },
+    { v: 3, sv: 2, data: { first_name: 'Marta', last_name: 'Vila', total: 20.25 } },
+    { v: 4, sv: 3, data: { first_name: 'Jordi', last_name: 'Mas', total_cents: 1500 } },
+    { v: 5, sv: 2, data: { first_name: 'Núria', last_name: 'Font', total: 5.5 } }
+  ];
+  var SCHEMA_TOTAL = 6125;
+  /* on = { u12: bool, u23: bool }: quins upcasters estan activats. */
+  function upcast(e, on) {
+    var sv = e.sv, d = e.data;
+    if (sv === 1 && on.u12) {
+      var i = d.customer.indexOf(' ');
+      d = { first_name: i < 0 ? d.customer : d.customer.slice(0, i), last_name: i < 0 ? '' : d.customer.slice(i + 1), total: d.total };
+      sv = 2;
+    }
+    if (sv === 2 && on.u23) {
+      d = { first_name: d.first_name, last_name: d.last_name, total_cents: Math.round(d.total * 100) };
+      sv = 3;
+    }
+    return { v: e.v, sv: sv, data: d };
+  }
+  /* Un projector que només entén l'esquema v3. */
+  function projectSchema(on) {
+    var rows = [], total = 0;
+    SCHEMA_EVENTS.forEach(function (e) {
+      var u = upcast(e, on), ok = u.sv === 3;
+      if (ok) { total += u.data.total_cents; }
+      rows.push({ v: e.v, from: e.sv, to: u.sv, ok: ok, data: u.data });
+    });
+    return { rows: rows, total: total };
+  }
+  /* Upcaster que ha d'omplir placed_at, que els events vells no tenen. */
+  var PURE_EVENTS = [{ v: 1, recorded: '09:12:01' }, { v: 2, recorded: '09:15:44' }, { v: 3, recorded: '09:20:10' }];
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function clockAt(n) { var t = 36000 + n * 83; return pad2(Math.floor(t / 3600)) + ':' + pad2(Math.floor(t / 60) % 60) + ':' + pad2(t % 60); }
+  function placedAt(strategy, e, replayN) {
+    if (strategy === 'now') { return clockAt(replayN); }
+    if (strategy === 'recorded') { return e.recorded; }
+    return null;
+  }
+  function replayPlacedAt(strategy, replayN) {
+    return PURE_EVENTS.map(function (e) { return placedAt(strategy, e, replayN); });
+  }
+  /* Matriu «tipus de canvi × estratègia»: ok | warn | ko. */
+  var CHANGES = ['add', 'rename', 'split', 'meaning'];
+  var VERDICT = {
+    add:     { tolerant: 'ok',   upcast: 'ok',   newtype: 'warn' },
+    rename:  { tolerant: 'warn', upcast: 'ok',   newtype: 'warn' },
+    split:   { tolerant: 'ko',   upcast: 'warn', newtype: 'warn' },
+    meaning: { tolerant: 'ko',   upcast: 'ko',   newtype: 'ok' }
+  };
+
   var api = {
+    SCHEMA_EVENTS: SCHEMA_EVENTS, SCHEMA_TOTAL: SCHEMA_TOTAL, upcast: upcast, projectSchema: projectSchema,
+    replayPlacedAt: replayPlacedAt, VERDICT: VERDICT, CHANGES: CHANGES,
     appendEvent: appendEvent, handleCommand: handleCommand, runVersioned: runVersioned, VERSIONED: VERSIONED,
     STRATEGIES: STRATEGIES, project: project, permutations: permutations,
     compareKey: compareKey, compareVersion: compareVersion, applyCounter: applyCounter
@@ -221,6 +285,8 @@
       charged: function (n) { return 'Pagaments cobrats: ' + n; }, once: 'cobrat un sol cop', many: function (n) { return 'cobrat ' + n + ' cops'; },
       gapHint: "Cinc events d'un mateix agregat, cadascun amb la seva versió, sumen 100 €. Reordena'ls, afegeix un duplicat o fes que se'n perdi un, i mira què fa cada projector.",
       chkDup: 'Afegeix un duplicat de v2', chkLoss: 'Perd v3 pel camí',
+      fate: { applied: 'aplicat', appliedBuffer: "aplicat des de l'aparcament", duplicate: 'duplicat ignorat (correcte)', discardedDup: 'descartat: era un duplicat (inofensiu)', discardedLate: 'descartat: arriba tard, import perdut', double: 'sumat dues vegades', parked: function (n) { return 'aparcat, espera v' + n; } },
+      traceTitle: 'Què ha fet amb cada event',
       strat: { sum: 'Suma-ho tot', discard: 'Descarta si v ≤ última', strict: 'Estricte: v = última + 1' },
       total: function (t, e) { return 'Total: ' + L.money(t) + ' (esperat ' + L.money(e) + ')'; },
       waiting: function (n) { return '⏳ falta v' + n + ': ho sap i espera'; }, wrong: 'incorrecte, i ningú no se n\'adona'
@@ -245,6 +311,8 @@
       charged: function (n) { return 'Pagos cobrados: ' + n; }, once: 'cobrado una sola vez', many: function (n) { return 'cobrado ' + n + ' veces'; },
       gapHint: 'Cinco eventos de un mismo agregado, cada uno con su versión, suman 100 €. Reordénalos, añade un duplicado o haz que se pierda uno, y mira qué hace cada proyector.',
       chkDup: 'Añade un duplicado de v2', chkLoss: 'Se pierde v3 por el camino',
+      fate: { applied: 'aplicado', appliedBuffer: 'aplicado desde el aparcamiento', duplicate: 'duplicado ignorado (correcto)', discardedDup: 'descartado: era un duplicado (inofensivo)', discardedLate: 'descartado: llega tarde, importe perdido', double: 'sumado dos veces', parked: function (n) { return 'aparcado, espera v' + n; } },
+      traceTitle: 'Qué ha hecho con cada evento',
       strat: { sum: 'Súmalo todo', discard: 'Descarta si v ≤ última', strict: 'Estricto: v = última + 1' },
       total: function (t, e) { return 'Total: ' + L.money(t) + ' (esperado ' + L.money(e) + ')'; },
       waiting: function (n) { return '⏳ falta v' + n + ': lo sabe y espera'; }, wrong: 'incorrecto, y nadie se da cuenta'
@@ -269,12 +337,84 @@
       charged: function (n) { return 'Payments charged: ' + n; }, once: 'charged exactly once', many: function (n) { return 'charged ' + n + ' times'; },
       gapHint: 'Five events of the same aggregate, each with its version, add up to €100. Reorder them, add a duplicate or make one get lost, and see what each projector does.',
       chkDup: 'Add a duplicate of v2', chkLoss: 'Lose v3 on the way',
+      fate: { applied: 'applied', appliedBuffer: 'applied from the parking area', duplicate: 'duplicate ignored (correct)', discardedDup: 'discarded: it was a duplicate (harmless)', discardedLate: 'discarded: arrived late, amount lost', double: 'added twice', parked: function (n) { return 'parked, waiting for v' + n; } },
+      traceTitle: 'What it did with each event',
       strat: { sum: 'Add everything', discard: 'Drop if v ≤ last', strict: 'Strict: v = last + 1' },
       total: function (t, e) { return 'Total: ' + L.money(t) + ' (expected ' + L.money(e) + ')'; },
       waiting: function (n) { return '⏳ v' + n + ' is missing: it knows and waits'; }, wrong: 'wrong, and nobody notices'
     }
   };
   var V = TEXT_V[(document.documentElement.lang || 'en').slice(0, 2)] || TEXT_V.en;
+
+  var TEXT_S = {
+    ca: {
+      schemaHint: "Un mateix event, OrderPlaced, ha tingut tres formes al llarg del temps. El projector només entén la v3. Activa els upcasters i mira què passa amb cada event del stream.",
+      u12: 'Upcaster v1 → v2 (parteix el nom)', u23: 'Upcaster v2 → v3 (euros → cèntims)',
+      shape: function (sv) { return 'esquema v' + sv; },
+      cantRead: function (sv) { return "❌ no entén l'esquema v" + sv; },
+      readAs: function (d) { return '✅ ' + d.first_name + ' ' + d.last_name + ' · ' + L.money(d.total_cents / 100); },
+      revenue: function (t, e) { return 'Ingressos: ' + L.money(t / 100) + ' (esperat ' + L.money(e / 100) + ')'; },
+      pureHint: "Els events vells no tenen placed_at, i l'upcaster l'ha d'omplir. Tria com, fes dos replays i compara'ls.",
+      pureStrat: { now: "Hora actual (now())", recorded: "recorded_at de l'event", nul: 'null' },
+      replay: '▶ Fes un replay', replayN: function (n) { return 'Replay #' + n; },
+      same: 'idèntic al replay anterior', differs: 'diferent del replay anterior', first: 'primer replay',
+      stratHint: "Tria quin tipus de canvi vols fer a l'esquema i mira quines estratègies hi encaixen.",
+      changes: { add: 'Afegir un camp opcional', rename: "Canviar el nom d'un camp", split: 'Dividir un camp en dos', meaning: "Canviar el significat d'un camp" },
+      strats: { tolerant: 'Lector tolerant', upcast: 'Upcasting en llegir', newtype: "Tipus d'event nou" },
+      verdict: { ok: 'encaixa', warn: 'amb matisos', ko: 'no serveix' },
+      reasons: {
+        add:     { tolerant: "els lectors vells l'ignoren", upcast: 'omple un valor per defecte', newtype: 'excessiu per a això' },
+        rename:  { tolerant: 'el lector ha de conèixer els dos noms', upcast: 'una línia de traducció', newtype: 'possible, però fa soroll' },
+        split:   { tolerant: 'el lector no sap partir-lo', upcast: 'funciona, però endevina (noms compostos)', newtype: 'més net, més codi' },
+        meaning: { tolerant: 'ho llegeix bé però ho interpreta malament', upcast: 'no pots inferir què volia dir', newtype: 'el passat conserva el seu significat' }
+      }
+    },
+    es: {
+      schemaHint: 'Un mismo evento, OrderPlaced, ha tenido tres formas a lo largo del tiempo. El proyector solo entiende la v3. Activa los upcasters y mira qué pasa con cada evento del stream.',
+      u12: 'Upcaster v1 → v2 (parte el nombre)', u23: 'Upcaster v2 → v3 (euros → céntimos)',
+      shape: function (sv) { return 'esquema v' + sv; },
+      cantRead: function (sv) { return '❌ no entiende el esquema v' + sv; },
+      readAs: function (d) { return '✅ ' + d.first_name + ' ' + d.last_name + ' · ' + L.money(d.total_cents / 100); },
+      revenue: function (t, e) { return 'Ingresos: ' + L.money(t / 100) + ' (esperado ' + L.money(e / 100) + ')'; },
+      pureHint: 'Los eventos viejos no tienen placed_at, y el upcaster tiene que rellenarlo. Elige cómo, haz dos replays y compáralos.',
+      pureStrat: { now: 'Hora actual (now())', recorded: 'recorded_at del evento', nul: 'null' },
+      replay: '▶ Haz un replay', replayN: function (n) { return 'Replay #' + n; },
+      same: 'idéntico al replay anterior', differs: 'distinto del replay anterior', first: 'primer replay',
+      stratHint: 'Elige qué tipo de cambio quieres hacer en el esquema y mira qué estrategias encajan.',
+      changes: { add: 'Añadir un campo opcional', rename: 'Cambiar el nombre de un campo', split: 'Dividir un campo en dos', meaning: 'Cambiar el significado de un campo' },
+      strats: { tolerant: 'Lector tolerante', upcast: 'Upcasting al leer', newtype: 'Tipo de evento nuevo' },
+      verdict: { ok: 'encaja', warn: 'con matices', ko: 'no sirve' },
+      reasons: {
+        add:     { tolerant: 'los lectores viejos lo ignoran', upcast: 'rellena un valor por defecto', newtype: 'excesivo para esto' },
+        rename:  { tolerant: 'el lector debe conocer los dos nombres', upcast: 'una línea de traducción', newtype: 'posible, pero hace ruido' },
+        split:   { tolerant: 'el lector no sabe partirlo', upcast: 'funciona, pero adivina (nombres compuestos)', newtype: 'más limpio, más código' },
+        meaning: { tolerant: 'lo lee bien pero lo interpreta mal', upcast: 'no puedes inferir qué quería decir', newtype: 'el pasado conserva su significado' }
+      }
+    },
+    en: {
+      schemaHint: 'One event, OrderPlaced, has had three shapes over time. The projector only understands v3. Switch the upcasters on and see what happens to each event in the stream.',
+      u12: 'Upcaster v1 → v2 (splits the name)', u23: 'Upcaster v2 → v3 (euros → cents)',
+      shape: function (sv) { return 'schema v' + sv; },
+      cantRead: function (sv) { return '❌ does not understand schema v' + sv; },
+      readAs: function (d) { return '✅ ' + d.first_name + ' ' + d.last_name + ' · ' + L.money(d.total_cents / 100); },
+      revenue: function (t, e) { return 'Revenue: ' + L.money(t / 100) + ' (expected ' + L.money(e / 100) + ')'; },
+      pureHint: 'The old events have no placed_at, and the upcaster has to fill it in. Choose how, run two replays and compare them.',
+      pureStrat: { now: 'Current time (now())', recorded: "the event's recorded_at", nul: 'null' },
+      replay: '▶ Run a replay', replayN: function (n) { return 'Replay #' + n; },
+      same: 'identical to the previous replay', differs: 'different from the previous replay', first: 'first replay',
+      stratHint: 'Pick the kind of change you want to make to the schema and see which strategies fit.',
+      changes: { add: 'Add an optional field', rename: 'Rename a field', split: 'Split a field in two', meaning: 'Change what a field means' },
+      strats: { tolerant: 'Tolerant reader', upcast: 'Upcasting on read', newtype: 'New event type' },
+      verdict: { ok: 'fits', warn: 'with caveats', ko: 'does not work' },
+      reasons: {
+        add:     { tolerant: 'old readers ignore it', upcast: 'fills in a default value', newtype: 'overkill for this' },
+        rename:  { tolerant: 'the reader must know both names', upcast: 'one line of translation', newtype: 'possible, but noisy' },
+        split:   { tolerant: "the reader can't split it", upcast: 'works, but it guesses (compound names)', newtype: 'cleaner, more code' },
+        meaning: { tolerant: 'reads fine but interprets wrongly', upcast: "you can't infer what it meant", newtype: 'the past keeps its meaning' }
+      }
+    }
+  };
+  var S = TEXT_S[(document.documentElement.lang || 'en').slice(0, 2)] || TEXT_S.en;
 
   /* ================= UI ================= */
 
@@ -665,7 +805,13 @@
         results.appendChild(h('div', { class: 'lab-card' }, [
           h('h4', {}, V.strat[k]),
           h('p', { class: 'lab-state' }, V.total(r.total, VERSIONED_TOTAL)),
-          r.waiting ? h('span', { class: 'lab-badge wait' }, V.waiting(r.waiting)) : badge(good, good ? L.correct : V.wrong)
+          r.waiting ? h('span', { class: 'lab-badge wait' }, V.waiting(r.waiting)) : badge(good, good ? L.correct : V.wrong),
+          h('p', { class: 'lab-trace-title' }, V.traceTitle),
+          h('ul', { class: 'lab-trace' }, r.trace.map(function (t) {
+            var q = t.fate === 'parked' ? 'wait' : (t.fate === 'double' || t.fate === 'discardedLate') ? 'ko' : 'ok';
+            var label = t.fate === 'parked' ? V.fate.parked(t.waitFor) : V.fate[t.fate];
+            return h('li', { class: 'fate-' + q }, 'v' + t.v + ' · ' + label);
+          }))
         ]));
       });
     }
@@ -684,7 +830,94 @@
     render();
   }
 
-  var LABS = { reorder: labReorder, dedupe: labDedupe, tuple: labTuple, append: labAppend, retry: labRetry, gap: labGap };
+  /* ---------- Lab 7: schema (upcasting en cadena) ---------- */
+  function labSchema(box) {
+    var on = { u12: false, u23: false };
+    var info = h('div', { class: 'lab-results' });
+    function render() {
+      var r = projectSchema(on), good = r.total === SCHEMA_TOTAL;
+      clear(info);
+      info.appendChild(h('div', { class: 'lab-card wide' }, [
+        h('h4', {}, 'OrderPlaced'),
+        h('ul', { class: 'lab-log schema-rows' }, r.rows.map(function (row) {
+          return h('li', {}, 'v' + row.v + ' · ' + S.shape(row.from) + (row.to !== row.from ? ' → v' + row.to : '') + ' · ' +
+            (row.ok ? S.readAs(row.data) : S.cantRead(row.to)));
+        })),
+        h('p', { class: 'lab-state' }, S.revenue(r.total, SCHEMA_TOTAL)),
+        badge(good, good ? L.correct : V.wrong)
+      ]));
+    }
+    function check(key, label) {
+      var c = h('input', { type: 'checkbox' });
+      c.addEventListener('change', function () { on[key] = c.checked; render(); });
+      return h('label', { class: 'lab-check' }, [c, ' ' + label]);
+    }
+    box.appendChild(h('p', { class: 'lab-hint' }, S.schemaHint));
+    box.appendChild(h('div', { class: 'lab-checks' }, [check('u12', S.u12), check('u23', S.u23)]));
+    box.appendChild(info);
+    render();
+  }
+
+  /* ---------- Lab 8: pure (upcasters deterministes) ---------- */
+  function labPure(box) {
+    var strat = 'now', n = 0, history = [];
+    var info = h('div', { class: 'lab-results' });
+    var sel = h('select', { 'aria-label': 'placed_at' }, Object.keys(S.pureStrat).map(function (k) {
+      return h('option', { value: k }, S.pureStrat[k]);
+    }));
+    function reset() { n = 0; history = []; render(); }
+    function replay() {
+      var vals = replayPlacedAt(strat === 'nul' ? 'null' : strat, n);
+      history.push({ n: ++n, vals: vals, fp: JSON.stringify(vals) });
+      render();
+    }
+    function render() {
+      clear(info);
+      history.slice(-5).forEach(function (r, i, arr) {
+        var prev = r.n > 1 ? history[r.n - 2] : null;
+        var line = r.vals.map(function (x) { return x === null ? '—' : x; }).join('  ·  ');
+        info.appendChild(h('div', { class: 'lab-card wide' }, [
+          h('h4', {}, S.replayN(r.n)),
+          h('p', { class: 'lab-state' }, h('code', {}, 'placed_at: ' + line)),
+          prev ? badge(prev.fp === r.fp, prev.fp === r.fp ? S.same : S.differs) : h('span', { class: 'lab-badge wait' }, S.first)
+        ]));
+      });
+    }
+    sel.addEventListener('change', function () { strat = sel.value; reset(); });
+    box.appendChild(h('p', { class: 'lab-hint' }, S.pureHint));
+    box.appendChild(h('label', { class: 'lab-check' }, [h('code', {}, 'placed_at = '), sel]));
+    box.appendChild(h('div', { class: 'lab-actions' }, [btn(S.replay, replay, 'primary'), btn(L.reset, reset)]));
+    box.appendChild(info);
+    render();
+  }
+
+  /* ---------- Lab 9: strategy (quin tipus de canvi, quina estratègia) ---------- */
+  function labStrategy(box) {
+    var current = CHANGES[0];
+    var info = h('div', { class: 'lab-results' });
+    var btns = h('div', { class: 'lab-actions' });
+    function render() {
+      clear(btns);
+      CHANGES.forEach(function (c) {
+        btns.appendChild(btn(S.changes[c], function () { current = c; render(); }, c === current ? 'primary' : ''));
+      });
+      clear(info);
+      ['tolerant', 'upcast', 'newtype'].forEach(function (k) {
+        var v = VERDICT[current][k];
+        info.appendChild(h('div', { class: 'lab-card' }, [
+          h('h4', {}, S.strats[k]),
+          v === 'warn' ? h('span', { class: 'lab-badge wait' }, '⚠️ ' + S.verdict[v]) : badge(v === 'ok', S.verdict[v]),
+          h('p', { class: 'lab-state' }, S.reasons[current][k])
+        ]));
+      });
+    }
+    box.appendChild(h('p', { class: 'lab-hint' }, S.stratHint));
+    box.appendChild(btns);
+    box.appendChild(info);
+    render();
+  }
+
+  var LABS = { reorder: labReorder, dedupe: labDedupe, tuple: labTuple, append: labAppend, retry: labRetry, gap: labGap, schema: labSchema, pure: labPure, strategy: labStrategy };
   function mount() {
     [].forEach.call(document.querySelectorAll('[data-lab]'), function (box) {
       var fn = LABS[box.getAttribute('data-lab')];
