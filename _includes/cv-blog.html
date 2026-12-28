@@ -6,11 +6,12 @@
     <h2 class="section-title">{{ t.cv_title }}</h2>
     <p class="section-intro">{{ t.cv_intro }}</p>
     <div class="blog-grid">
-      {%- for post in recent limit: 3 %}
-      <a class="blog-card" href="{{ post.url | relative_url }}">
-        <span class="blog-card-meta">{{ post.date | date: "%d/%m/%Y" }}{% if post.series_title %} · {{ post.series_title }}{% endif %}</span>
-        <span class="blog-card-title">{{ post.title }}</span>
-        <span class="blog-card-tags">{% for tag in post.tags %}<span>{{ tag }}</span>{% endfor %}</span>
+      {%- for post in recent limit: 4 %}
+      <a class="blog-panel" href="{{ post.url | relative_url }}">
+        <span class="blog-panel-topic">{{ post.topic | default: post.tags.first }}</span>
+        <span class="blog-panel-title">{{ post.title }}</span>
+        {%- if post.summary %}<span class="blog-panel-summary">{{ post.summary }}</span>{% endif %}
+        <span class="blog-panel-cta">{{ t.read }}</span>
       </a>
       {%- endfor %}
     </div>

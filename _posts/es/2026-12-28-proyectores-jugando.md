@@ -1,6 +1,8 @@
 ---
 title: "Proyectores idempotentes, jugando"
 date: 2026-12-28 09:00:00 +0100
+topic: "Idempotencia"
+summary: "Tres laboratorios interactivos: orden, duplicados y desempate."
 ref: projectors-play
 tags: [event-sourcing, proyectores, interactivo]
 scripts: [/assets/js/projector-lab.js, /assets/js/steps.js]

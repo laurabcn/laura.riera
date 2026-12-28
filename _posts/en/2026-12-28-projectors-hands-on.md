@@ -1,6 +1,8 @@
 ---
 title: "Idempotent projectors, hands-on"
 date: 2026-12-28 09:00:00 +0100
+topic: "Idempotency"
+summary: "Three interactive labs: ordering, duplicates and tie-breaking."
 ref: projectors-play
 tags: [event-sourcing, projectors, interactive]
 scripts: [/assets/js/projector-lab.js, /assets/js/steps.js]

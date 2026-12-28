@@ -1,6 +1,8 @@
 ---
 date: 2026-12-23 00:00:00 +0100
 title: "Proyectores idempotentes: qué hacer con dos eventos en la misma fecha"
+topic: "Event sourcing"
+summary: "Proyectores idempotentes en PostgreSQL: SQL completo, contadores y matices."
 ref: projectors-ref
 tags: [event-sourcing, sql, postgresql]
 ---

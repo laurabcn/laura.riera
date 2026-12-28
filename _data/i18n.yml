@@ -11,6 +11,7 @@ ca:
   lab: laboratori
   cv_title: "Apunts d'arquitectura, amb exemples que pots tocar"
   cv_intro: "Event sourcing, projectors i IA aplicada, explicat amb laboratoris interactius."
+  read: "Llegeix →"
 es:
   blog: Blog
   cv: CV
@@ -23,6 +24,7 @@ es:
   lab: laboratorio
   cv_title: "Apuntes de arquitectura, con ejemplos que puedes tocar"
   cv_intro: "Event sourcing, proyectores e IA aplicada, explicado con laboratorios interactivos."
+  read: "Leer →"
 en:
   blog: Blog
   cv: CV
@@ -35,3 +37,4 @@ en:
   lab: lab
   cv_title: "Architecture notes, with examples you can play with"
   cv_intro: "Event sourcing, projectors and applied AI, explained through interactive labs."
+  read: "Read →"

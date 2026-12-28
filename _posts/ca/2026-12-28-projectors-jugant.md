@@ -1,6 +1,8 @@
 ---
 title: "Projectors idempotents, jugant"
 date: 2026-12-28 09:00:00 +0100
+topic: "Idempotència"
+summary: "Tres laboratoris interactius: ordre, duplicats i desempat."
 ref: projectors-play
 tags: [event-sourcing, projectors, interactiu]
 scripts: [/assets/js/projector-lab.js, /assets/js/steps.js]
